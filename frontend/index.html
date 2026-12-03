@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AI-помощник</title>
+
+    <style>
+        body {
+            font: 16px system-ui;
+            max-width: 680px;
+            margin: 48px auto;
+            padding: 0 20px;
+            color: #243244;
+        }
+
+        textarea {
+            box-sizing: border-box;
+            width: 100%;
+            min-height: 110px;
+            padding: 12px;
+            font: inherit;
+            border: 1px solid #aab4c0;
+            border-radius: 8px;
+        }
+
+        button {
+            padding: 10px 18px;
+            font: inherit;
+            background: #245d9c;
+            color: white;
+            border: 0;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #1d4e85;
+        }
+
+        label {
+            display: block;
+            margin: 16px 0 8px;
+        }
+
+        section {
+            margin-top: 24px;
+            padding: 20px;
+            background: #f2f5f8;
+            border-radius: 12px;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        /* Notifications */
+
+        .notification {
+            margin-top: 20px;
+            padding: 16px;
+            border: 1px solid;
+            border-radius: 8px;
+        }
+
+        .notification-title {
+            display: block;
+            margin-bottom: 6px;
+        }
+
+        .notification-message {
+            margin: 0;
+        }
+
+        .notification--error {
+            background: #fef2f2;
+            border-color: #fecaca;
+            color: #991b1b;
+        }
+
+        .notification--warning {
+            background: #fffbeb;
+            border-color: #fde68a;
+            color: #92400e;
+        }
+
+        .notification--info {
+            background: #eff6ff;
+            border-color: #bfdbfe;
+            color: #1e40af;
+        }
+
+        /* Result */
+
+        .result-title {
+            margin-top: 0;
+            color: #166534;
+            font-weight: 600;
+        }
+
+        .result-hint {
+            margin-bottom: 0;
+            font-size: 14px;
+            color: #64748b;
+        }
+    </style>
+</head>
+
+<body>
+
+<h1>AI-помощник для заявок</h1>
+
+<p>
+    Введите заявку и проверьте предложенный
+    ответ перед отправкой клиенту.
+</p>
+
+<form id="form">
+    <label for="text">Текст заявки</label>
+
+    <textarea id="text"></textarea>
+
+    <p>
+        <button type="submit">Подготовить ответ</button>
+    </p>
+</form>
+
+<!-- Notifications -->
+
+<div
+    id="notification"
+    class="notification"
+    role="status"
+    aria-live="polite"
+    hidden
+>
+    <strong
+        id="notification-title"
+        class="notification-title"
+    ></strong>
+
+    <p
+        id="notification-message"
+        class="notification-message"
+    ></p>
+</div>
+
+<!-- Successful result -->
+
+<section id="result" hidden>
+
+    <p class="result-title">Ответ подготовлен</p>
+
+    <p>Тема: <strong id="topic"></strong></p>
+
+    <label for="draft">Черновик ответа</label>
+
+    <textarea id="draft"></textarea>
+
+    <p class="result-hint">
+        Проверьте черновик перед отправкой.
+    </p>
+
+</section>
+
+<script>
+    const form = document.getElementById('form');
+    const text = document.getElementById('text');
+
+    const resultSection = document.getElementById('result');
+    const topic = document.getElementById('topic');
+    const draft = document.getElementById('draft');
+
+    const notification = document.getElementById('notification');
+    const notificationTitle = document.getElementById('notification-title');
+    const notificationMessage = document.getElementById('notification-message');
+
+    let latest = 0;
+
+    function showNotification(type, title, message) {
+        notification.className =
+            `notification notification--${type}`;
+
+        notificationTitle.textContent = title;
+        notificationMessage.textContent = message;
+        notification.hidden = false;
+    }
+
+    function hideNotification() {
+        notification.hidden = true;
+        notificationTitle.textContent = '';
+        notificationMessage.textContent = '';
+    }
+
+    function clearResult() {
+        resultSection.hidden = true;
+        topic.textContent = '';
+        draft.value = '';
+    }
+
+    function showResult(result) {
+        hideNotification();
+
+        topic.textContent = result.topic;
+        draft.value = result.draft;
+
+        resultSection.hidden = false;
+    }
+
+    function showInvalidInput() {
+        showNotification(
+            'error',
+            'Некорректный ввод',
+            'Введите непустой текст заявки.'
+        );
+    }
+
+    function showManualReview() {
+        showNotification(
+            'warning',
+            'Требуется ручная обработка',
+            'Не удалось подготовить ответ автоматически. ' +
+            'Обработайте заявку вручную.'
+        );
+    }
+
+    function showServerError() {
+        showNotification(
+            'warning',
+            'Ошибка сервера',
+            'Не удалось получить ответ сервера. ' +
+            'Обработайте заявку вручную.'
+        );
+    }
+
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+
+        const id = ++latest;
+
+        clearResult();
+        hideNotification();
+
+        showNotification(
+            'info',
+            'Обработка заявки',
+            'Подготовка ответа…'
+        );
+
+        try {
+            const response = await fetch('/api/triage', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    text: text.value
+                })
+            });
+
+            const result = await response.json();
+
+            // Ignore outdated responses.
+            if (id !== latest) return;
+
+            if (
+                response.ok &&
+                result.status === 'ready'
+            ) {
+                showResult(result);
+
+            } else if (
+                response.status === 400 &&
+                result.status === 'invalid_input'
+            ) {
+                showInvalidInput();
+
+            } else if (
+                response.ok &&
+                result.status === 'manual_review'
+            ) {
+                showManualReview();
+
+            } else {
+                showServerError();
+            }
+
+        } catch (error) {
+            // Ignore errors from outdated requests.
+            if (id !== latest) return;
+
+            showServerError();
+        }
+    });
+</script>
+
+</body>
+</html>

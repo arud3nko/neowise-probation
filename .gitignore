@@ -1,0 +1,10 @@
+.idea/
+app/.venv
+node_modules/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+Thumbs.db
+.DS_Store
